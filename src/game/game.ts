@@ -1,23 +1,18 @@
 import { GameAudio } from './audio';
 import {
   clamp,
-  depthScale,
-  depthY,
   drawBar,
   drawButton,
-  drawHazard,
-  drawPickup,
+  drawPanel,
   drawRide,
-  drawTraffic,
-  drawWorld,
   hitButton,
-  laneX,
+  roundRect,
   lerp,
   makeView,
-  pointerToLane,
   type View,
 } from './draw';
-import { GameInput, type LaneDir, type PlayPointer } from './input';
+import { GameInput, type LaneDir } from './input';
+import { PLAYER_Z, WorldRenderer } from './renderer3d';
 import { LEVELS, crateLevel, crateReward, starsForCash, vehiclePrice } from './levels';
 import { canEnterLevel, loadSave, ownsVehicle, writeSave } from './save';
 import type {
@@ -35,17 +30,17 @@ import type {
   Traffic,
   TrafficKind,
 } from './types';
-import { vehicleById, starterVehicle } from './vehicles';
+import { vehicleById } from './vehicles';
 import { zoneForLevel } from './zones';
 import { gameplayStart, gameplayStop, happytime, initPortalSdk, requestRewardedAd } from '../sdk/portalSdk';
 
-const PLAYER_Z = 0.9;
 const POWER_TIME = { turbo: 6.5, magnet: 7.5, frenzy: 8, shield: 7.2 };
 const SHIELD_WARN = 2.1;
 
 export class StreetRushGame {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly input: GameInput;
+  private readonly renderer: WorldRenderer | null;
   private readonly audio = new GameAudio();
   private save: SaveData = loadSave();
   private screen: Screen = 'title';
@@ -58,7 +53,6 @@ export class StreetRushGame {
 
   private playerX = 1;
   private playerTarget = 1;
-  private dragX: number | null = null;
   private lean = 0;
   private lastPlayerX = 1;
   private hintAlpha = 0;
@@ -97,17 +91,19 @@ export class StreetRushGame {
   private fpsAccum = 0;
   private fpsFrames = 0;
 
-  constructor(private readonly canvas: HTMLCanvasElement) {
-    const ctx = canvas.getContext('2d');
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    private readonly hud: HTMLCanvasElement,
+  ) {
+    const ctx = hud.getContext('2d');
     if (!ctx) throw new Error('Canvas 2D unavailable');
     this.ctx = ctx;
-    this.input = new GameInput(canvas);
+    this.renderer = WorldRenderer.tryCreate(canvas);
+    this.input = new GameInput(hud);
     this.audio.setMuted(this.save.muted);
     this.input.onAny = () => this.audio.unlock();
     this.input.onLane = (dir) => this.handleLane(dir);
     this.input.onPointer = (x, y) => this.handlePointer(x, y);
-    this.input.onPlayDrag = (p) => this.handleDrag(p);
-    this.input.onFlick = (dir) => this.handleFlick(dir);
     window.addEventListener('resize', this.resize);
     document.addEventListener('visibilitychange', this.onVis);
     this.resize();
@@ -121,11 +117,14 @@ export class StreetRushGame {
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = window.innerWidth;
     const h = window.innerHeight;
-    this.canvas.width = Math.floor(w * this.dpr);
-    this.canvas.height = Math.floor(h * this.dpr);
+    this.hud.width = Math.floor(w * this.dpr);
+    this.hud.height = Math.floor(h * this.dpr);
+    this.hud.style.width = `${w}px`;
+    this.hud.style.height = `${h}px`;
     this.canvas.style.width = `${w}px`;
     this.canvas.style.height = `${h}px`;
     this.view = makeView(w, h);
+    this.renderer?.resize(w, h);
   };
 
   private onVis = (): void => {
@@ -227,10 +226,7 @@ export class StreetRushGame {
 
   private updateSteer(dt: number): void {
     const ride = vehicleById(this.save.equipped, this.save.starter);
-    if (this.dragX !== null && this.screen === 'play') {
-      this.playerTarget = pointerToLane(this.view, this.dragX);
-    }
-    const follow = this.dragX !== null ? 28 * ride.handling : 14 * ride.handling;
+    const follow = 18 * ride.handling;
     const slipMul = this.slip > 0 ? 0.45 : 1;
     this.playerX = lerp(this.playerX, this.playerTarget, 1 - Math.exp(-follow * slipMul * dt));
     this.playerX = clamp(this.playerX, 0, 2);
@@ -294,29 +290,6 @@ export class StreetRushGame {
     if (this.screen !== 'play' || this.paused) return;
     const nearest = Math.round(this.playerTarget);
     this.playerTarget = clamp(nearest + dir, 0, 2);
-    this.dismissHint();
-  }
-
-  private handleFlick(dir: LaneDir): void {
-    if (this.screen !== 'play' || this.paused) return;
-    const nearest = Math.round(this.playerX);
-    this.playerTarget = clamp(nearest + dir, 0, 2);
-    this.dragX = null;
-    this.dismissHint();
-  }
-
-  private handleDrag(pointer: PlayPointer | null): void {
-    if (this.screen !== 'play' || this.paused) {
-      this.dragX = null;
-      return;
-    }
-    if (!pointer) {
-      this.dragX = null;
-      this.playerTarget = Math.round(this.playerX);
-      return;
-    }
-    if (hitButton(pointer.x, pointer.y, this.view.w - 58, 14, 44, 36)) return;
-    this.dragX = pointer.x;
     this.dismissHint();
   }
 
@@ -532,7 +505,6 @@ export class StreetRushGame {
     this.playerTarget = 1;
     this.lastPlayerX = 1;
     this.lean = 0;
-    this.dragX = null;
     this.scroll = 0;
     this.timeLeft = level.duration;
     this.combo = 0;
@@ -713,7 +685,7 @@ export class StreetRushGame {
   }
 
   private resolvePickups(): void {
-    const magnet = this.powers.magnet > 0 ? 0.95 : 0.42;
+    const magnet = this.powers.magnet > 0 ? 0.95 : 0.48;
     for (const item of this.pickups) {
       if (item.taken) continue;
       if (Math.abs(item.z - PLAYER_Z) > 0.075) continue;
@@ -724,8 +696,9 @@ export class StreetRushGame {
   }
 
   private collectPickup(kind: PickupKind): void {
-    const px = laneX(this.view, this.playerX, PLAYER_Z);
-    const py = depthY(this.view, PLAYER_Z) - 20;
+    const screen = this.screenPos(this.playerX, PLAYER_Z);
+    const px = screen.x;
+    const py = screen.y - 20;
     if (kind === 'coin' || kind === 'parcel') {
       const mult = this.multiplier() * this.cashMult();
       const level = LEVELS[this.levelId - 1];
@@ -772,7 +745,8 @@ export class StreetRushGame {
         this.combo = 0;
         this.nearStreak = 0;
         this.audio.crash();
-        this.burst(laneX(this.view, this.playerX, PLAYER_Z), depthY(this.view, PLAYER_Z), '#ff6b6b');
+        const hitAt = this.screenPos(this.playerX, PLAYER_Z);
+        this.burst(hitAt.x, hitAt.y, '#ff6b6b');
         if (!this.reviveUsed) {
           this.screen = 'crash';
           this.input.playMode = false;
@@ -799,7 +773,8 @@ export class StreetRushGame {
     this.stats.cash += bonus;
     this.audio.nearMiss(this.nearStreak);
     this.popup(`CLOSE CALL! +$${bonus}`, '#80ffdb', 20);
-    this.burst(laneX(this.view, this.playerX, PLAYER_Z), depthY(this.view, PLAYER_Z) - 10, '#fff3bf');
+    const nearAt = this.screenPos(this.playerX, PLAYER_Z);
+    this.burst(nearAt.x, nearAt.y - 10, '#fff3bf');
     this.fever = Math.min(100, this.fever + 14 + this.nearStreak * 2);
     this.bumpCombo();
     if (this.nearStreak >= 3 && this.nearStreak % 3 === 0) {
@@ -858,9 +833,10 @@ export class StreetRushGame {
   }
 
   private popup(text: string, color: string, size: number): void {
+    const at = this.screenPos(this.playerX, PLAYER_Z);
     this.popups.push({
-      x: laneX(this.view, this.playerX, PLAYER_Z),
-      y: depthY(this.view, PLAYER_Z) - 78,
+      x: at.x,
+      y: at.y - 78,
       text,
       life: 0.95,
       maxLife: 0.95,
@@ -888,88 +864,57 @@ export class StreetRushGame {
   }
 
   private emitTrail(): void {
-    if (Math.random() > 0.5) return;
-    const ride = vehicleById(this.save.equipped, this.save.starter);
-    this.particles.push({
-      x: laneX(this.view, this.playerX, PLAYER_Z) - 10,
-      y: depthY(this.view, PLAYER_Z) + 12,
-      vx: -16 - Math.random() * 18,
-      vy: 8 + Math.random() * 14,
-      life: 0.32,
-      maxLife: 0.32,
-      size: 3 + ride.speed,
-      color: ride.trail,
-      gravity: -8,
-    });
+    // 3D exhaust / Fever trails are drawn by the world renderer.
+  }
+
+  private screenPos(lane: number, z: number): { x: number; y: number } {
+    if (this.renderer) return this.renderer.projectLane(lane, z);
+    return { x: this.view.w * 0.5, y: this.view.h * 0.72 };
   }
 
   private draw(): void {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.clearRect(0, 0, this.view.w, this.view.h);
+    const zone = this.screen === 'play' || this.screen === 'crash' ? zoneForLevel(this.levelId) : zoneForLevel(this.save.selectedLevel || 1);
+    const ride = vehicleById(this.save.equipped, this.save.starter);
+    if (this.renderer) {
+      this.renderer.render({
+        screen: this.screen,
+        zone,
+        scroll: this.scroll,
+        time: this.time,
+        fever: this.feverTime > 0,
+        turbo: this.powers.turbo > 0,
+        playerX: this.playerX,
+        lean: this.lean,
+        shield: this.powers.shield,
+        shieldWarn: this.powers.shield > 0 && this.powers.shield <= SHIELD_WARN,
+        invuln: this.invuln,
+        ride,
+        traffic: this.traffic,
+        pickups: this.pickups,
+        hazards: this.hazards,
+        shake: this.shake,
+        showcase: this.screen === 'title' ? 'title' : this.screen === 'starter' ? 'starter' : this.screen === 'garage' ? 'garage' : null,
+        garageRide: this.screen === 'garage' ? vehicleById(this.shopFocus, this.save.starter) : null,
+      });
+    } else {
+      ctx.fillStyle = zone.skyTop;
+      ctx.fillRect(0, 0, this.view.w, this.view.h);
+      ctx.fillStyle = '#fff8e7';
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 20px Trebuchet MS, sans-serif';
+      ctx.fillText('WebGL is required to play Street Rush Tycoon 3D.', this.view.w * 0.5, this.view.h * 0.48);
+    }
+
     const shakeX = this.shake ? (Math.random() - 0.5) * 10 * this.shake : 0;
     const shakeY = this.shake ? (Math.random() - 0.5) * 8 * this.shake : 0;
     ctx.save();
     ctx.translate(shakeX, shakeY);
-    const zone = this.screen === 'play' || this.screen === 'crash' ? zoneForLevel(this.levelId) : zoneForLevel(this.save.selectedLevel || 1);
-    drawWorld(ctx, this.view, zone, this.scroll, this.time, this.feverTime > 0);
-
-    if (this.screen === 'play' || this.screen === 'crash') {
-      this.drawEntities();
-      const ride = vehicleById(this.save.equipped, this.save.starter);
-      const playerScale = Math.max(1.35, Math.min(1.85, this.view.w / 520));
-      drawRide(
-        ctx,
-        laneX(this.view, this.playerX, PLAYER_Z),
-        depthY(this.view, PLAYER_Z),
-        playerScale,
-        ride,
-        this.lean,
-        this.powers.shield > 0,
-        this.time,
-        this.invuln > 0,
-      );
-    } else if (this.screen === 'title' || this.screen === 'starter') {
-      const ride = this.save.starter ? vehicleById(this.save.equipped, this.save.starter) : starterVehicle('scooter');
-      drawRide(ctx, this.view.w * 0.5, this.view.h * 0.46, 1.55, ride, Math.sin(this.time * 1.4) * 0.18, false, this.time, false);
-    }
-
     this.drawFx();
     ctx.restore();
     this.drawHud();
-  }
-
-  private drawEntities(): void {
-    type Item = { z: number; draw: () => void };
-    const items: Item[] = [];
-    for (const car of this.traffic) {
-      items.push({
-        z: car.z,
-        draw: () => {
-          drawTraffic(this.ctx, laneX(this.view, car.lane, car.z), depthY(this.view, car.z), depthScale(car.z) * 1.12, car.kind, car.hue);
-        },
-      });
-    }
-    for (const hazard of this.hazards) {
-      items.push({
-        z: hazard.z + 0.001,
-        draw: () => {
-          drawHazard(this.ctx, laneX(this.view, hazard.lane, hazard.z), depthY(this.view, hazard.z), depthScale(hazard.z), hazard.kind);
-        },
-      });
-    }
-    items.sort((a, b) => a.z - b.z);
-    for (const item of items) item.draw();
-    for (const pickup of this.pickups) {
-      const lift = 22 * depthScale(pickup.z);
-      drawPickup(
-        this.ctx,
-        laneX(this.view, pickup.lane, pickup.z),
-        depthY(this.view, pickup.z) - lift,
-        depthScale(pickup.z),
-        pickup.kind,
-        pickup.bob,
-      );
-    }
   }
 
   private drawFx(): void {
@@ -1038,7 +983,7 @@ export class StreetRushGame {
     const titleSize = Math.min(compact ? 38 : 52, w * 0.09);
     const titleY = compact ? h * 0.11 : h * 0.14;
     const playY = compact ? h * 0.56 : h * 0.6;
-    ctx.fillStyle = 'rgba(6, 30, 40, 0.3)';
+    ctx.fillStyle = 'rgba(8, 42, 58, 0.22)';
     ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = '#fff8e7';
     ctx.textAlign = 'center';
@@ -1048,7 +993,7 @@ export class StreetRushGame {
     ctx.fillText('TYCOON', w * 0.5, titleY + titleSize * 0.95);
     ctx.fillStyle = '#e9f7f4';
     ctx.font = `${compact ? 14 : 16}px Trebuchet MS, sans-serif`;
-    ctx.fillText('100-level island courier rush', w * 0.5, titleY + titleSize * 1.7);
+    ctx.fillText('100-level 3D island courier rush', w * 0.5, titleY + titleSize * 1.7);
     drawButton(ctx, w * 0.5 - 120, playY, 240, 58, this.save.starter ? 'PLAY' : 'START', '#ffd166');
     drawButton(ctx, w * 0.5 - 120, playY + 70, 240, 48, 'LEVELS', '#80ffdb');
     drawButton(ctx, w * 0.5 - 120, playY + 128, 240, 48, 'GARAGE', '#ffe8a3');
@@ -1060,15 +1005,18 @@ export class StreetRushGame {
   private drawStarter(): void {
     const ctx = this.ctx;
     const { w, h } = this.view;
-    this.overlay();
+    ctx.fillStyle = 'rgba(8, 36, 52, 0.34)';
+    ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = '#fff8e7';
     ctx.textAlign = 'center';
     ctx.font = 'bold 28px Trebuchet MS, sans-serif';
     ctx.fillText('CHOOSE YOUR STARTER', w * 0.5, h * 0.16);
     ctx.font = '15px Trebuchet MS, sans-serif';
     ctx.fillText('Free ride for Level 1', w * 0.5, h * 0.22);
-    drawRide(ctx, w * 0.3, h * 0.44, 1.7, starterVehicle('scooter'), Math.sin(this.time * 2) * 0.12, false, this.time, false);
-    drawRide(ctx, w * 0.7, h * 0.44, 1.7, starterVehicle('car'), Math.sin(this.time * 2 + 1) * 0.12, false, this.time, false);
+    ctx.fillStyle = '#ffe8a3';
+    ctx.font = 'bold 14px Trebuchet MS, sans-serif';
+    ctx.fillText('SCOOTER', w * 0.28, h * 0.5);
+    ctx.fillText('STARTER CAR', w * 0.72, h * 0.5);
     drawButton(ctx, w * 0.5 - 150, h * 0.62, 140, 52, 'SCOOTER', '#ffd166');
     drawButton(ctx, w * 0.5 + 10, h * 0.62, 140, 52, 'STARTER CAR', '#80ffdb');
   }
@@ -1087,7 +1035,12 @@ export class StreetRushGame {
       const gated = !locked && !ownsVehicle(this.save, cell.id);
       const selected = this.save.selectedLevel === cell.id;
       ctx.fillStyle = locked ? '#31404c' : selected ? '#ffd166' : gated ? '#f4a261' : '#caf0f8';
-      ctx.fillRect(cell.x, cell.y, cell.w, cell.h);
+      roundRect(ctx, cell.x, cell.y, cell.w, cell.h, Math.min(10, cell.w * 0.22));
+      ctx.fill();
+      ctx.strokeStyle = selected ? '#fff8e7' : 'rgba(255,255,255,0.18)';
+      ctx.lineWidth = selected ? 2.5 : 1.5;
+      roundRect(ctx, cell.x + 1, cell.y + 1, cell.w - 2, cell.h - 2, Math.min(9, cell.w * 0.2));
+      ctx.stroke();
       ctx.fillStyle = locked ? '#f4f1de' : '#102027';
       ctx.font = `bold ${Math.max(10, cell.h * 0.38)}px Trebuchet MS, sans-serif`;
       ctx.textAlign = 'center';
@@ -1113,16 +1066,15 @@ export class StreetRushGame {
     const ctx = this.ctx;
     const { w, h } = this.view;
     const level = LEVELS[this.levelId - 1];
-    ctx.fillStyle = 'rgba(8, 24, 32, 0.5)';
-    ctx.fillRect(12, 12, 188, 92);
+    drawPanel(ctx, 10, 10, 196, 98, 'rgba(10, 42, 58, 0.78)', 20);
     ctx.fillStyle = '#fff';
     ctx.textAlign = 'left';
     ctx.font = 'bold 16px Trebuchet MS, sans-serif';
-    ctx.fillText(`LV ${this.levelId}  TIME ${Math.ceil(Math.max(0, this.timeLeft))}`, 22, 34);
-    ctx.fillText(`$${Math.round(this.stats.cash)} / $${level.goalCash}`, 22, 54);
+    ctx.fillText(`LV ${this.levelId}   TIME ${Math.ceil(Math.max(0, this.timeLeft))}`, 24, 36);
+    ctx.fillText(`$${Math.round(this.stats.cash)} / $${level.goalCash}`, 24, 56);
     ctx.fillStyle = '#ffd166';
-    ctx.fillText(`COMBO x${this.multiplier()}  STREAK ${this.nearStreak}`, 22, 74);
-    drawBar(ctx, 22, 84, 160, 10, this.stats.cash / level.goalCash, '#80ffdb');
+    ctx.fillText(`COMBO x${this.multiplier()}   STREAK ${this.nearStreak}`, 24, 76);
+    drawBar(ctx, 24, 86, 164, 12, this.stats.cash / level.goalCash, '#80ffdb');
     const feverX = w < 560 ? 12 : w * 0.5 - 70;
     const feverY = w < 560 ? 110 : 16;
     drawBar(ctx, feverX, feverY, w < 560 ? 188 : 140, 12, this.fever / 100, this.feverTime > 0 ? '#ffd166' : '#f4a261');
@@ -1135,14 +1087,13 @@ export class StreetRushGame {
 
     if (this.hintAlpha > 0.02) {
       ctx.globalAlpha = this.hintAlpha;
-      ctx.fillStyle = 'rgba(8,24,32,0.62)';
-      ctx.fillRect(w * 0.1, h * 0.5, w * 0.8, 54);
+      drawPanel(ctx, w * 0.1, h * 0.5, w * 0.8, 54, 'rgba(10,42,58,0.78)', 18);
       ctx.fillStyle = '#fff';
       ctx.textAlign = 'center';
       ctx.font = 'bold 15px Trebuchet MS, sans-serif';
       const hint = window.matchMedia('(pointer: coarse)').matches
-        ? 'Drag to steer, flick or tap to change lanes'
-        : 'Arrows / A D, or drag to steer';
+        ? 'Swipe once per lane, or tap left / right'
+        : 'Arrows / A D, or tap left / right';
       ctx.fillText(hint, w * 0.5, h * 0.5 + 32);
       ctx.globalAlpha = 1;
     }
@@ -1163,13 +1114,12 @@ export class StreetRushGame {
       const warn = item.key === 'shield' && left <= SHIELD_WARN;
       const pulse = warn ? 0.55 + Math.sin(this.time * 14) * 0.45 : 1;
       ctx.globalAlpha = pulse;
-      ctx.fillStyle = 'rgba(8,24,32,0.55)';
-      ctx.fillRect(12, y, 168, 28);
+      drawPanel(ctx, 10, y, 176, 30, 'rgba(10,42,58,0.78)', 14);
       ctx.fillStyle = warn ? '#ff6b6b' : '#fff';
       ctx.textAlign = 'left';
       ctx.font = 'bold 12px Trebuchet MS, sans-serif';
-      ctx.fillText(`${item.label} ${left.toFixed(1)}s`, 18, y + 12);
-      drawBar(ctx, 18, y + 16, 150, 8, left / item.max, warn ? '#ff6b6b' : item.color);
+      ctx.fillText(`${item.label} ${left.toFixed(1)}s`, 20, y + 13);
+      drawBar(ctx, 20, y + 17, 154, 8, left / item.max, warn ? '#ff6b6b' : item.color);
       ctx.globalAlpha = 1;
       y += 32;
     }
@@ -1276,7 +1226,8 @@ export class StreetRushGame {
   private drawGarage(): void {
     const ctx = this.ctx;
     const { w } = this.view;
-    this.overlay();
+    ctx.fillStyle = 'rgba(8, 36, 52, 0.48)';
+    ctx.fillRect(0, 0, w, this.view.h);
     ctx.fillStyle = '#fff8e7';
     ctx.textAlign = 'center';
     ctx.font = 'bold 26px Trebuchet MS, sans-serif';
@@ -1289,8 +1240,16 @@ export class StreetRushGame {
       const owned = ownsVehicle(this.save, card.id);
       const unlocked = card.id <= this.save.unlockedLevel;
       const equipped = this.save.equipped === card.id;
+      ctx.fillStyle = 'rgba(0,0,0,0.18)';
+      roundRect(ctx, card.x + 2, card.y + 3, card.w, card.h, 18);
+      ctx.fill();
       ctx.fillStyle = equipped ? '#ffd166' : owned ? '#caf0f8' : unlocked ? '#ffe8a3' : '#3d4c59';
-      ctx.fillRect(card.x, card.y, card.w, card.h);
+      roundRect(ctx, card.x, card.y, card.w, card.h, 18);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+      ctx.lineWidth = 2;
+      roundRect(ctx, card.x + 1, card.y + 1, card.w - 2, card.h - 2, 16);
+      ctx.stroke();
       drawRide(ctx, card.x + 42, card.y + 42, 0.72, ride, 0, false, this.time, false);
       ctx.fillStyle = unlocked || owned ? '#102027' : '#f4f1de';
       ctx.textAlign = 'left';
@@ -1317,6 +1276,8 @@ export class StreetRushGame {
         nearStreak: this.nearStreak,
         fps: this.fps,
         playerX: this.playerX,
+        playerTarget: this.playerTarget,
+        webgl: Boolean(this.renderer),
         save: this.save,
       }),
       giveCash: (n: number) => {
@@ -1372,6 +1333,6 @@ function emptyPowers(): PowerState {
   return { turbo: 0, magnet: 0, frenzy: 0, shield: 0 };
 }
 
-export function bootGame(canvas: HTMLCanvasElement): StreetRushGame {
-  return new StreetRushGame(canvas);
+export function bootGame(canvas: HTMLCanvasElement, hud: HTMLCanvasElement): StreetRushGame {
+  return new StreetRushGame(canvas, hud);
 }

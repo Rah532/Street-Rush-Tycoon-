@@ -1,13 +1,13 @@
 # Street Rush Tycoon
 
-A 100-level, 3-lane island courier game built with Vite, TypeScript, and HTML5 Canvas 2D. Original procedural 2.5D art, Web Audio SFX, and soundtrack — no copyrighted assets.
+A 100-level, 3-lane island courier game built with Vite, TypeScript, and Three.js. Original procedural low-poly 3D art, Web Audio SFX, and soundtrack — no copyrighted assets.
 
-Play the live v1 site until this branch is merged: [https://rah532.github.io/Street-Rush-Tycoon-/](https://rah532.github.io/Street-Rush-Tycoon-/)
+Play the live site until this branch is merged: [https://rah532.github.io/Street-Rush-Tycoon-/](https://rah532.github.io/Street-Rush-Tycoon-/)
 
 ## Play
 
-- Desktop: Arrow keys or A / D, or drag / tap the road
-- Mobile: drag to steer, flick or tap left / right
+- Desktop: Arrow keys or A / D, or tap the left / right side of the road
+- Mobile: swipe once to shift exactly one lane, or tap left / right
 - Mute toggle is in the top-right corner
 
 Pick a free starter scooter or car, clear escalating level goals, buy the next ride to unlock the following level, grab power-up packages, and chase near-miss streaks into Rush Fever.
