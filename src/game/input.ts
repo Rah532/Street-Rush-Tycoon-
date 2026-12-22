@@ -1,25 +1,18 @@
 export type LaneDir = -1 | 1;
 
-export interface PlayPointer {
-  x: number;
-  y: number;
-  dragging: boolean;
-}
+const SWIPE_PX = 22;
+const TAP_SLOP = 12;
 
 export class GameInput {
   onLane: ((dir: LaneDir) => void) | null = null;
   onPointer: ((x: number, y: number) => void) | null = null;
-  onPlayDrag: ((pointer: PlayPointer | null) => void) | null = null;
-  onFlick: ((dir: LaneDir) => void) | null = null;
   onAny: (() => void) | null = null;
   playMode = false;
 
   private startX = 0;
   private startY = 0;
-  private lastX = 0;
-  private lastT = 0;
   private tracking = false;
-  private dragged = false;
+  private shifted = false;
   private pointerId: number | null = null;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
@@ -43,6 +36,16 @@ export class GameInput {
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   }
 
+  private trySwipe(dx: number, dy: number): boolean {
+    if (this.shifted) return true;
+    if (Math.abs(dx) >= SWIPE_PX && Math.abs(dx) > Math.abs(dy)) {
+      this.shifted = true;
+      this.onLane?.(dx < 0 ? -1 : 1);
+      return true;
+    }
+    return false;
+  }
+
   private onKey = (event: KeyboardEvent): void => {
     this.onAny?.();
     if (event.repeat) return;
@@ -58,26 +61,16 @@ export class GameInput {
   private onDown = (event: PointerEvent): void => {
     this.onAny?.();
     this.tracking = true;
-    this.dragged = false;
+    this.shifted = false;
     this.pointerId = event.pointerId;
     this.startX = event.clientX;
     this.startY = event.clientY;
-    this.lastX = event.clientX;
-    this.lastT = performance.now();
     this.canvas.setPointerCapture(event.pointerId);
   };
 
   private onMove = (event: PointerEvent): void => {
-    if (!this.tracking || event.pointerId !== this.pointerId) return;
-    const dx = event.clientX - this.startX;
-    const dy = event.clientY - this.startY;
-    if (Math.abs(dx) > 8 || Math.abs(dy) > 8) this.dragged = true;
-    this.lastX = event.clientX;
-    this.lastT = performance.now();
-    if (this.playMode && this.dragged) {
-      const p = this.canvasPoint(event);
-      this.onPlayDrag?.({ x: p.x, y: p.y, dragging: true });
-    }
+    if (!this.tracking || event.pointerId !== this.pointerId || !this.playMode) return;
+    this.trySwipe(event.clientX - this.startX, event.clientY - this.startY);
   };
 
   private onUp = (event: PointerEvent): void => {
@@ -86,18 +79,12 @@ export class GameInput {
     this.pointerId = null;
     const dx = event.clientX - this.startX;
     const dy = event.clientY - this.startY;
-    const dt = Math.max(16, performance.now() - this.lastT + 16);
-    const vx = (event.clientX - this.lastX) / dt;
     const p = this.canvasPoint(event);
 
     if (this.playMode) {
-      this.onPlayDrag?.(null);
-      const flick = Math.abs(dx) > 28 && Math.abs(dx) > Math.abs(dy) * 1.05 && (Math.abs(vx) > 0.35 || Math.abs(dx) > 54);
-      if (flick) {
-        this.onFlick?.(dx < 0 ? -1 : 1);
-        return;
-      }
-      if (!this.dragged) {
+      if (this.shifted) return;
+      if (this.trySwipe(dx, dy)) return;
+      if (Math.abs(dx) <= TAP_SLOP && Math.abs(dy) <= TAP_SLOP) {
         this.onPointer?.(p.x, p.y);
       }
       return;
@@ -109,6 +96,6 @@ export class GameInput {
   private onCancel = (): void => {
     this.tracking = false;
     this.pointerId = null;
-    this.onPlayDrag?.(null);
+    this.shifted = false;
   };
 }

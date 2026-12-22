@@ -14,10 +14,9 @@ import {
   laneX,
   lerp,
   makeView,
-  pointerToLane,
   type View,
 } from './draw';
-import { GameInput, type LaneDir, type PlayPointer } from './input';
+import { GameInput, type LaneDir } from './input';
 import { LEVELS, crateLevel, crateReward, starsForCash, vehiclePrice } from './levels';
 import { canEnterLevel, loadSave, ownsVehicle, writeSave } from './save';
 import type {
@@ -58,7 +57,6 @@ export class StreetRushGame {
 
   private playerX = 1;
   private playerTarget = 1;
-  private dragX: number | null = null;
   private lean = 0;
   private lastPlayerX = 1;
   private hintAlpha = 0;
@@ -106,8 +104,6 @@ export class StreetRushGame {
     this.input.onAny = () => this.audio.unlock();
     this.input.onLane = (dir) => this.handleLane(dir);
     this.input.onPointer = (x, y) => this.handlePointer(x, y);
-    this.input.onPlayDrag = (p) => this.handleDrag(p);
-    this.input.onFlick = (dir) => this.handleFlick(dir);
     window.addEventListener('resize', this.resize);
     document.addEventListener('visibilitychange', this.onVis);
     this.resize();
@@ -227,15 +223,14 @@ export class StreetRushGame {
 
   private updateSteer(dt: number): void {
     const ride = vehicleById(this.save.equipped, this.save.starter);
-    if (this.dragX !== null && this.screen === 'play') {
-      this.playerTarget = pointerToLane(this.view, this.dragX);
-    }
-    const follow = this.dragX !== null ? 28 * ride.handling : 14 * ride.handling;
+    const follow = 16 * ride.handling;
     const slipMul = this.slip > 0 ? 0.45 : 1;
     this.playerX = lerp(this.playerX, this.playerTarget, 1 - Math.exp(-follow * slipMul * dt));
     this.playerX = clamp(this.playerX, 0, 2);
+    if (Math.abs(this.playerX - this.playerTarget) < 0.0015) this.playerX = this.playerTarget;
     const vx = (this.playerX - this.lastPlayerX) / Math.max(dt, 0.001);
-    this.lean = lerp(this.lean, clamp(vx * 0.18, -1.15, 1.15), 1 - Math.exp(-18 * dt));
+    const remain = this.playerTarget - this.playerX;
+    this.lean = lerp(this.lean, clamp(remain * 1.55 + vx * 0.1, -1.2, 1.2), 1 - Math.exp(-22 * dt));
     this.lastPlayerX = this.playerX;
   }
 
@@ -294,29 +289,6 @@ export class StreetRushGame {
     if (this.screen !== 'play' || this.paused) return;
     const nearest = Math.round(this.playerTarget);
     this.playerTarget = clamp(nearest + dir, 0, 2);
-    this.dismissHint();
-  }
-
-  private handleFlick(dir: LaneDir): void {
-    if (this.screen !== 'play' || this.paused) return;
-    const nearest = Math.round(this.playerX);
-    this.playerTarget = clamp(nearest + dir, 0, 2);
-    this.dragX = null;
-    this.dismissHint();
-  }
-
-  private handleDrag(pointer: PlayPointer | null): void {
-    if (this.screen !== 'play' || this.paused) {
-      this.dragX = null;
-      return;
-    }
-    if (!pointer) {
-      this.dragX = null;
-      this.playerTarget = Math.round(this.playerX);
-      return;
-    }
-    if (hitButton(pointer.x, pointer.y, this.view.w - 58, 14, 44, 36)) return;
-    this.dragX = pointer.x;
     this.dismissHint();
   }
 
@@ -532,7 +504,6 @@ export class StreetRushGame {
     this.playerTarget = 1;
     this.lastPlayerX = 1;
     this.lean = 0;
-    this.dragX = null;
     this.scroll = 0;
     this.timeLeft = level.duration;
     this.combo = 0;
@@ -1141,8 +1112,8 @@ export class StreetRushGame {
       ctx.textAlign = 'center';
       ctx.font = 'bold 15px Trebuchet MS, sans-serif';
       const hint = window.matchMedia('(pointer: coarse)').matches
-        ? 'Drag to steer, flick or tap to change lanes'
-        : 'Arrows / A D, or drag to steer';
+        ? 'Swipe or tap left / right to switch lanes'
+        : 'Arrow keys or A / D to switch lanes';
       ctx.fillText(hint, w * 0.5, h * 0.5 + 32);
       ctx.globalAlpha = 1;
     }
@@ -1317,6 +1288,7 @@ export class StreetRushGame {
         nearStreak: this.nearStreak,
         fps: this.fps,
         playerX: this.playerX,
+        playerTarget: this.playerTarget,
         save: this.save,
       }),
       giveCash: (n: number) => {
