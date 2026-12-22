@@ -8,6 +8,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
+  MeshPhongMaterial,
   SphereGeometry,
   type BufferGeometry,
   type Material,
@@ -22,6 +23,7 @@ const ringGeo = new CircleGeometry(1, 18);
 const blobGeo = new CircleGeometry(1, 12);
 
 const lambertCache = new Map<string, MeshLambertMaterial>();
+const phongCache = new Map<string, MeshPhongMaterial>();
 const basicCache = new Map<string, MeshBasicMaterial>();
 
 export function cssColor(value: string): Color {
@@ -45,6 +47,23 @@ function lambert(color: string, emissive = '#000000', intensity = 0): MeshLamber
       flatShading: true,
     });
     lambertCache.set(key, mat);
+  }
+  return mat;
+}
+
+function phong(color: string, emissive = '#000000', intensity = 0): MeshPhongMaterial {
+  const key = `${color}|${emissive}|${intensity}`;
+  let mat = phongCache.get(key);
+  if (!mat) {
+    mat = new MeshPhongMaterial({
+      color: cssColor(color),
+      emissive: cssColor(emissive),
+      emissiveIntensity: intensity,
+      specular: cssColor('#fff6d8'),
+      shininess: 72,
+      flatShading: false,
+    });
+    phongCache.set(key, mat);
   }
   return mat;
 }
@@ -83,7 +102,8 @@ function addBox(
   emissive = '#000000',
   intensity = 0,
 ): Mesh {
-  const item = mesh(boxGeo, lambert(color, emissive, intensity), x, y, z, sx, sy, sz);
+  const glossy = group.userData.glossy === true;
+  const item = mesh(boxGeo, glossy ? phong(color, emissive, intensity) : lambert(color, emissive, intensity), x, y, z, sx, sy, sz);
   group.add(item);
   return item;
 }
@@ -105,15 +125,23 @@ function addCyl(
 }
 
 function addWheel(group: Group, x: number, y: number, z: number, radius: number, width: number): void {
-  addCyl(group, '#1b1b1f', x, y, z, radius, width);
-  addCyl(group, '#cfd8dc', x, y, z, radius * 0.42, width + 0.02);
+  const wheel = new Group();
+  wheel.name = 'wheel';
+  wheel.position.set(x, y, z);
+  const tire = mesh(cylGeo, lambert('#1b1b1f'), 0, 0, 0, radius, width, radius);
+  tire.rotation.z = Math.PI / 2;
+  const hub = mesh(cylGeo, lambert('#e9eef2'), 0, 0, 0, radius * 0.42, width + 0.02, radius * 0.42);
+  hub.rotation.z = Math.PI / 2;
+  wheel.add(tire, hub);
+  group.add(wheel);
 }
 
 export function makeBlobShadow(width: number, depth: number): Mesh {
-  const shadow = new Mesh(blobGeo, basic('#000000', 0.32));
+  const shadow = new Mesh(blobGeo, basic('#000000', 0.38));
   shadow.rotation.x = -Math.PI / 2;
-  shadow.scale.set(width, depth, 1);
-  shadow.position.y = 0.03;
+  shadow.scale.set(width * 1.08, depth * 1.08, 1);
+  shadow.position.y = 0.025;
+  shadow.name = 'shadow';
   return shadow;
 }
 
@@ -147,41 +175,53 @@ function specFor(body: BodyClass): BodySpec {
 export function makePlayerVehicle(vehicle: VehicleDef): Group {
   const group = new Group();
   group.name = 'player';
-  if (vehicle.body === 'scooter') buildScooter(group, vehicle.color, vehicle.accent);
-  else buildCar(group, vehicle.body, vehicle.color, vehicle.accent, vehicle.spoiler);
+  group.userData.glossy = true;
+  const body = new Group();
+  body.name = 'body';
+  group.add(body);
+  if (vehicle.body === 'scooter') buildScooter(body, vehicle.color, vehicle.accent);
+  else buildCar(body, vehicle.body, vehicle.color, vehicle.accent, vehicle.spoiler);
   const spec = specFor(vehicle.body);
   group.add(makeBlobShadow(spec.width * 0.72, spec.length * 0.48));
-  const trail = addBox(group, vehicle.accent, 0, spec.ride * 0.35, spec.length * 0.52, spec.width * 0.28, 0.08, 0.55, vehicle.accent, 0.9);
-  trail.name = 'trail';
-  trail.visible = false;
-  const fever = addBox(group, '#ffd166', 0, 0.12, spec.length * 0.7, spec.width * 0.7, 0.04, 1.4, '#ffd166', 1);
+  const flame = mesh(coneGeo, basic(vehicle.accent, 0.9), 0, spec.ride * 0.4, spec.length * 0.58, 0.16, 0.55, 0.16);
+  flame.rotation.x = Math.PI / 2;
+  flame.name = 'trail';
+  flame.visible = false;
+  group.add(flame);
+  const fever = mesh(coneGeo, basic('#ff9f1c', 0.92), 0, 0.28, spec.length * 0.72, 0.28, 1.15, 0.28);
+  fever.rotation.x = Math.PI / 2;
   fever.name = 'feverTrail';
   fever.visible = false;
+  group.add(fever);
   return group;
 }
 
 export function makeTrafficVehicle(kind: TrafficKind, hue: number): Group {
   const group = new Group();
+  group.userData.glossy = false;
+  const body = new Group();
+  body.name = 'body';
+  group.add(body);
   const color = `hsl(${Math.round(hue)} 72% 48%)`;
   const accent = `hsl(${Math.round(hue)} 70% 72%)`;
   if (kind === 'scooter') {
-    buildScooter(group, color, accent);
+    buildScooter(body, color, accent);
     group.add(makeBlobShadow(0.55, 0.85));
     return group;
   }
   if (kind === 'van') {
-    buildVan(group, color, accent);
+    buildVan(body, color, accent);
     group.add(makeBlobShadow(0.95, 1.45));
     return group;
   }
   if (kind === 'bus') {
-    buildTruck(group, color, accent);
+    buildTruck(body, color, accent);
     group.add(makeBlobShadow(1.05, 1.7));
     return group;
   }
   const taxi = hue > 42 && hue < 68;
-  if (taxi) buildTaxi(group);
-  else buildCar(group, 'coupe', color, accent, false);
+  if (taxi) buildTaxi(body);
+  else buildCar(body, 'coupe', color, accent, false);
   group.add(makeBlobShadow(0.85, 1.25));
   return group;
 }
@@ -342,7 +382,8 @@ export function makeBuilding(color: string, dark: string, accent: string, window
   const w = 2.2 + (seed % 3) * 0.45;
   const d = 2.4 + ((seed * 3) % 3) * 0.35;
   const h = 2.4 + ((seed * 5) % 5) * 0.7 + (night ? 0.8 : 0);
-  addBox(group, color, 0, h * 0.5, 0, w, h, d);
+  const body = addBox(group, color, 0, h * 0.5, 0, w, h, d);
+  body.name = 'wall';
   addBox(group, dark, w * 0.52, h * 0.5, 0, 0.12, h, d);
   addBox(group, accent, 0, h + 0.12, 0, w * 1.08, 0.18, d * 1.08);
   const winMat = lambert(windowColor, windowColor, night ? 0.85 : 0.2);
@@ -399,10 +440,46 @@ export function setTrailVisible(group: Group, trail: boolean, fever: boolean, pu
   const feverMesh = group.getObjectByName('feverTrail');
   if (trailMesh) {
     trailMesh.visible = trail || fever;
-    trailMesh.scale.z = 0.45 + pulse * 0.35;
+    trailMesh.scale.set(0.16 + pulse * 0.06, 0.5 + pulse * 0.45, 0.16 + pulse * 0.06);
   }
   if (feverMesh) {
     feverMesh.visible = fever;
-    feverMesh.scale.z = 1.1 + pulse * 0.6;
+    feverMesh.scale.set(0.26 + pulse * 0.1, 1.05 + pulse * 0.7, 0.26 + pulse * 0.1);
   }
+}
+
+export function animateVehicle(group: Group, time: number, spin: number): void {
+  const body = group.getObjectByName('body');
+  if (body) body.position.y = Math.sin(time * 10 + spin) * 0.035;
+  const wheels = group.userData.wheels as Group[] | undefined;
+  if (wheels) {
+    for (const wheel of wheels) wheel.rotation.x = spin;
+    return;
+  }
+  const found: Group[] = [];
+  group.traverse((node) => {
+    if (node.name === 'wheel') found.push(node as Group);
+  });
+  group.userData.wheels = found;
+  for (const wheel of found) wheel.rotation.x = spin;
+}
+
+export function makeGuideCue(): Group {
+  const group = new Group();
+  group.name = 'guide';
+  const mat = new MeshBasicMaterial({ color: cssColor('#ffe066') });
+  const left = new Mesh(boxGeo, mat);
+  left.scale.set(0.18, 0.18, 0.55);
+  left.position.set(-0.16, 0, 0.08);
+  left.rotation.z = 0.7;
+  const right = new Mesh(boxGeo, mat);
+  right.scale.set(0.18, 0.18, 0.55);
+  right.position.set(0.16, 0, 0.08);
+  right.rotation.z = -0.7;
+  const tip = new Mesh(coneGeo, mat);
+  tip.scale.set(0.28, 0.42, 0.28);
+  tip.rotation.x = Math.PI;
+  tip.position.y = -0.28;
+  group.add(left, right, tip);
+  return group;
 }

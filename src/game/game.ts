@@ -3,8 +3,10 @@ import {
   clamp,
   drawBar,
   drawButton,
+  drawPanel,
   drawRide,
   hitButton,
+  roundRect,
   lerp,
   makeView,
   type View,
@@ -981,7 +983,7 @@ export class StreetRushGame {
     const titleSize = Math.min(compact ? 38 : 52, w * 0.09);
     const titleY = compact ? h * 0.11 : h * 0.14;
     const playY = compact ? h * 0.56 : h * 0.6;
-    ctx.fillStyle = 'rgba(6, 30, 40, 0.3)';
+    ctx.fillStyle = 'rgba(8, 42, 58, 0.22)';
     ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = '#fff8e7';
     ctx.textAlign = 'center';
@@ -1003,7 +1005,7 @@ export class StreetRushGame {
   private drawStarter(): void {
     const ctx = this.ctx;
     const { w, h } = this.view;
-    ctx.fillStyle = 'rgba(6, 22, 30, 0.42)';
+    ctx.fillStyle = 'rgba(8, 36, 52, 0.34)';
     ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = '#fff8e7';
     ctx.textAlign = 'center';
@@ -1033,7 +1035,12 @@ export class StreetRushGame {
       const gated = !locked && !ownsVehicle(this.save, cell.id);
       const selected = this.save.selectedLevel === cell.id;
       ctx.fillStyle = locked ? '#31404c' : selected ? '#ffd166' : gated ? '#f4a261' : '#caf0f8';
-      ctx.fillRect(cell.x, cell.y, cell.w, cell.h);
+      roundRect(ctx, cell.x, cell.y, cell.w, cell.h, Math.min(10, cell.w * 0.22));
+      ctx.fill();
+      ctx.strokeStyle = selected ? '#fff8e7' : 'rgba(255,255,255,0.18)';
+      ctx.lineWidth = selected ? 2.5 : 1.5;
+      roundRect(ctx, cell.x + 1, cell.y + 1, cell.w - 2, cell.h - 2, Math.min(9, cell.w * 0.2));
+      ctx.stroke();
       ctx.fillStyle = locked ? '#f4f1de' : '#102027';
       ctx.font = `bold ${Math.max(10, cell.h * 0.38)}px Trebuchet MS, sans-serif`;
       ctx.textAlign = 'center';
@@ -1059,16 +1066,15 @@ export class StreetRushGame {
     const ctx = this.ctx;
     const { w, h } = this.view;
     const level = LEVELS[this.levelId - 1];
-    ctx.fillStyle = 'rgba(8, 24, 32, 0.5)';
-    ctx.fillRect(12, 12, 188, 92);
+    drawPanel(ctx, 10, 10, 196, 98, 'rgba(10, 42, 58, 0.78)', 20);
     ctx.fillStyle = '#fff';
     ctx.textAlign = 'left';
     ctx.font = 'bold 16px Trebuchet MS, sans-serif';
-    ctx.fillText(`LV ${this.levelId}  TIME ${Math.ceil(Math.max(0, this.timeLeft))}`, 22, 34);
-    ctx.fillText(`$${Math.round(this.stats.cash)} / $${level.goalCash}`, 22, 54);
+    ctx.fillText(`LV ${this.levelId}   TIME ${Math.ceil(Math.max(0, this.timeLeft))}`, 24, 36);
+    ctx.fillText(`$${Math.round(this.stats.cash)} / $${level.goalCash}`, 24, 56);
     ctx.fillStyle = '#ffd166';
-    ctx.fillText(`COMBO x${this.multiplier()}  STREAK ${this.nearStreak}`, 22, 74);
-    drawBar(ctx, 22, 84, 160, 10, this.stats.cash / level.goalCash, '#80ffdb');
+    ctx.fillText(`COMBO x${this.multiplier()}   STREAK ${this.nearStreak}`, 24, 76);
+    drawBar(ctx, 24, 86, 164, 12, this.stats.cash / level.goalCash, '#80ffdb');
     const feverX = w < 560 ? 12 : w * 0.5 - 70;
     const feverY = w < 560 ? 110 : 16;
     drawBar(ctx, feverX, feverY, w < 560 ? 188 : 140, 12, this.fever / 100, this.feverTime > 0 ? '#ffd166' : '#f4a261');
@@ -1081,8 +1087,7 @@ export class StreetRushGame {
 
     if (this.hintAlpha > 0.02) {
       ctx.globalAlpha = this.hintAlpha;
-      ctx.fillStyle = 'rgba(8,24,32,0.62)';
-      ctx.fillRect(w * 0.1, h * 0.5, w * 0.8, 54);
+      drawPanel(ctx, w * 0.1, h * 0.5, w * 0.8, 54, 'rgba(10,42,58,0.78)', 18);
       ctx.fillStyle = '#fff';
       ctx.textAlign = 'center';
       ctx.font = 'bold 15px Trebuchet MS, sans-serif';
@@ -1109,13 +1114,12 @@ export class StreetRushGame {
       const warn = item.key === 'shield' && left <= SHIELD_WARN;
       const pulse = warn ? 0.55 + Math.sin(this.time * 14) * 0.45 : 1;
       ctx.globalAlpha = pulse;
-      ctx.fillStyle = 'rgba(8,24,32,0.55)';
-      ctx.fillRect(12, y, 168, 28);
+      drawPanel(ctx, 10, y, 176, 30, 'rgba(10,42,58,0.78)', 14);
       ctx.fillStyle = warn ? '#ff6b6b' : '#fff';
       ctx.textAlign = 'left';
       ctx.font = 'bold 12px Trebuchet MS, sans-serif';
-      ctx.fillText(`${item.label} ${left.toFixed(1)}s`, 18, y + 12);
-      drawBar(ctx, 18, y + 16, 150, 8, left / item.max, warn ? '#ff6b6b' : item.color);
+      ctx.fillText(`${item.label} ${left.toFixed(1)}s`, 20, y + 13);
+      drawBar(ctx, 20, y + 17, 154, 8, left / item.max, warn ? '#ff6b6b' : item.color);
       ctx.globalAlpha = 1;
       y += 32;
     }
@@ -1222,7 +1226,7 @@ export class StreetRushGame {
   private drawGarage(): void {
     const ctx = this.ctx;
     const { w } = this.view;
-    ctx.fillStyle = 'rgba(6, 22, 30, 0.55)';
+    ctx.fillStyle = 'rgba(8, 36, 52, 0.48)';
     ctx.fillRect(0, 0, w, this.view.h);
     ctx.fillStyle = '#fff8e7';
     ctx.textAlign = 'center';
@@ -1236,8 +1240,16 @@ export class StreetRushGame {
       const owned = ownsVehicle(this.save, card.id);
       const unlocked = card.id <= this.save.unlockedLevel;
       const equipped = this.save.equipped === card.id;
+      ctx.fillStyle = 'rgba(0,0,0,0.18)';
+      roundRect(ctx, card.x + 2, card.y + 3, card.w, card.h, 18);
+      ctx.fill();
       ctx.fillStyle = equipped ? '#ffd166' : owned ? '#caf0f8' : unlocked ? '#ffe8a3' : '#3d4c59';
-      ctx.fillRect(card.x, card.y, card.w, card.h);
+      roundRect(ctx, card.x, card.y, card.w, card.h, 18);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+      ctx.lineWidth = 2;
+      roundRect(ctx, card.x + 1, card.y + 1, card.w - 2, card.h - 2, 16);
+      ctx.stroke();
       drawRide(ctx, card.x + 42, card.y + 42, 0.72, ride, 0, false, this.time, false);
       ctx.fillStyle = unlocked || owned ? '#102027' : '#f4f1de';
       ctx.textAlign = 'left';

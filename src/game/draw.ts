@@ -528,6 +528,29 @@ export function roundRect(
   ctx.closePath();
 }
 
+export function drawPanel(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  fill = 'rgba(12, 38, 52, 0.72)',
+  radius = 18,
+): void {
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,0.18)';
+  roundRect(ctx, x + 2, y + 3, w, h, radius);
+  ctx.fill();
+  ctx.fillStyle = fill;
+  roundRect(ctx, x, y, w, h, radius);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+  ctx.lineWidth = 2;
+  roundRect(ctx, x + 1, y + 1, w - 2, h - 2, Math.max(8, radius - 1));
+  ctx.stroke();
+  ctx.restore();
+}
+
 export function drawButton(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -540,9 +563,16 @@ export function drawButton(
 ): void {
   ctx.save();
   ctx.globalAlpha = enabled ? 1 : 0.55;
-  ctx.fillStyle = fill;
-  roundRect(ctx, x, y, w, h, 14);
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  roundRect(ctx, x + 2, y + 4, w, h, 18);
   ctx.fill();
+  ctx.fillStyle = fill;
+  roundRect(ctx, x, y, w, h, 18);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+  ctx.lineWidth = 2.5;
+  roundRect(ctx, x + 1.5, y + 1.5, w - 3, h - 3, 16);
+  ctx.stroke();
   ctx.fillStyle = '#102027';
   ctx.font = `bold ${Math.max(14, Math.min(20, h * 0.38))}px Trebuchet MS, sans-serif`;
   ctx.textAlign = 'center';

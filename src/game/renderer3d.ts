@@ -14,10 +14,13 @@ import {
   SphereGeometry,
   Vector3,
   WebGLRenderer,
+  type Texture,
 } from 'three';
 import {
+  animateVehicle,
   cssColor,
   makeBuilding,
+  makeGuideCue,
   makeHazard,
   makePalm,
   makePickup,
@@ -26,6 +29,7 @@ import {
   makeTrafficVehicle,
   setTrailVisible,
 } from './meshes';
+import { makeAsphaltTexture, makeBuildingTexture, makeCurbTexture, makeLaneTexture, makeSidewalkTexture } from './textures';
 import type { Hazard, Pickup, Screen, Traffic, VehicleDef, ZoneDef } from './types';
 import { starterVehicle } from './vehicles';
 
@@ -80,6 +84,12 @@ export class WorldRenderer {
   private readonly palms: Group[] = [];
   private readonly buildingsL: Group[] = [];
   private readonly buildingsR: Group[] = [];
+  private readonly dust: Mesh[] = [];
+  private readonly guide: Group;
+  private readonly asphaltTex: Texture;
+  private readonly sidewalkTex: Texture;
+  private readonly curbTex: Texture;
+  private dustCursor = 0;
   private player: Group | null = null;
   private playerKey = '';
   private shield: Mesh;
@@ -102,38 +112,43 @@ export class WorldRenderer {
     this.canvas = canvas;
     this.renderer = new WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: false,
       alpha: false,
       powerPreference: 'high-performance',
     });
     this.renderer.shadowMap.enabled = false;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.camera = new PerspectiveCamera(this.baseFov, 1, 0.1, 140);
-    this.hemi = new HemisphereLight(0xfff3c4, 0x3d4a40, 1.05);
-    this.sunLight = new DirectionalLight(0xfff1c2, 0.85);
-    this.sunLight.position.set(8, 16, 6);
-    this.ambient = new AmbientLight(0xffffff, 0.28);
+    this.hemi = new HemisphereLight(0xfff6d0, 0x7d9a62, 1.22);
+    this.sunLight = new DirectionalLight(0xfff1c2, 1.05);
+    this.sunLight.position.set(10, 18, 8);
+    this.ambient = new AmbientLight(0xfff4dc, 0.34);
     this.scene.add(this.hemi, this.sunLight, this.ambient);
 
+    this.asphaltTex = makeAsphaltTexture();
+    this.sidewalkTex = makeSidewalkTexture();
+    this.curbTex = makeCurbTexture();
+    const laneTex = makeLaneTexture();
+
     const plane = new PlaneGeometry(1, 1);
-    this.ground = new Mesh(plane, new MeshLambertMaterial({ color: 0xe8c98a, flatShading: true }));
+    this.ground = new Mesh(plane, new MeshLambertMaterial({ color: 0xe8c98a }));
     this.ground.rotation.x = -Math.PI / 2;
     this.ground.scale.set(80, ROAD_LEN + 20, 1);
     this.ground.position.set(0, -0.02, -ROAD_LEN * 0.35);
-    this.road = new Mesh(plane, new MeshLambertMaterial({ color: 0x4a5160, flatShading: true }));
+    this.road = new Mesh(plane, new MeshLambertMaterial({ color: 0xffffff, map: this.asphaltTex }));
     this.road.rotation.x = -Math.PI / 2;
     this.road.scale.set(LANE_W * 3.15, ROAD_LEN, 1);
     this.road.position.set(0, 0, -ROAD_LEN * 0.35);
-    this.sidewalkL = new Mesh(plane, new MeshLambertMaterial({ color: 0xd9c7a2, flatShading: true }));
-    this.sidewalkR = new Mesh(plane, new MeshLambertMaterial({ color: 0xd9c7a2, flatShading: true }));
+    this.sidewalkL = new Mesh(plane, new MeshLambertMaterial({ color: 0xffffff, map: this.sidewalkTex }));
+    this.sidewalkR = new Mesh(plane, new MeshLambertMaterial({ color: 0xffffff, map: this.sidewalkTex }));
     this.sidewalkL.rotation.x = -Math.PI / 2;
     this.sidewalkR.rotation.x = -Math.PI / 2;
     this.sidewalkL.scale.set(3.4, ROAD_LEN, 1);
     this.sidewalkR.scale.set(3.4, ROAD_LEN, 1);
     this.sidewalkL.position.set(-LANE_W * 2.15, 0.02, -ROAD_LEN * 0.35);
     this.sidewalkR.position.set(LANE_W * 2.15, 0.02, -ROAD_LEN * 0.35);
-    this.curbL = new Mesh(plane, new MeshLambertMaterial({ color: 0xf4efe4, flatShading: true }));
-    this.curbR = new Mesh(plane, new MeshLambertMaterial({ color: 0xf4efe4, flatShading: true }));
+    this.curbL = new Mesh(plane, new MeshLambertMaterial({ color: 0xffffff, map: this.curbTex }));
+    this.curbR = new Mesh(plane, new MeshLambertMaterial({ color: 0xffffff, map: this.curbTex }));
     this.curbL.rotation.x = -Math.PI / 2;
     this.curbR.rotation.x = -Math.PI / 2;
     this.curbL.scale.set(0.22, ROAD_LEN, 1);
@@ -142,8 +157,8 @@ export class WorldRenderer {
     this.curbR.position.set(LANE_W * 1.62, 0.04, -ROAD_LEN * 0.35);
     this.scene.add(this.ground, this.road, this.sidewalkL, this.sidewalkR, this.curbL, this.curbR);
 
-    const dashGeo = new PlaneGeometry(0.16, 2.1);
-    const dashMat = new MeshBasicMaterial({ color: 0xffffff });
+    const dashGeo = new PlaneGeometry(0.2, 2.2);
+    const dashMat = new MeshBasicMaterial({ color: 0xffffff, map: laneTex, transparent: true });
     for (let i = 0; i < 28; i += 1) {
       const dash = new Mesh(dashGeo, dashMat);
       dash.rotation.x = -Math.PI / 2;
@@ -166,7 +181,20 @@ export class WorldRenderer {
     this.starterCar.visible = false;
     this.scene.add(this.starterScooter, this.starterCar);
 
-    this.scene.fog = new Fog(0xffe7a3, 36, 96);
+    this.guide = makeGuideCue();
+    this.guide.visible = false;
+    this.scene.add(this.guide);
+
+    const dustGeo = new SphereGeometry(0.16, 6, 5);
+    const dustMat = new MeshBasicMaterial({ color: 0xd9c7a2, transparent: true, opacity: 0.38, depthWrite: false });
+    for (let i = 0; i < 14; i += 1) {
+      const puff = new Mesh(dustGeo, dustMat);
+      puff.visible = false;
+      this.dust.push(puff);
+      this.scene.add(puff);
+    }
+
+    this.scene.fog = new Fog(0xffe7a3, 34, 92);
     this.scene.background = new Color(0x3db7ef);
   }
 
@@ -212,6 +240,8 @@ export class WorldRenderer {
     this.syncScenery(frame);
     this.syncEntities(frame);
     this.syncPlayer(frame);
+    this.syncGuide(frame);
+    this.syncDust(frame);
     this.syncCamera(frame);
     this.renderer.render(this.scene, this.camera);
   }
@@ -221,26 +251,26 @@ export class WorldRenderer {
     this.zoneId = zone.id;
     this.scene.background = cssColor(zone.skyTop);
     if (this.scene.fog instanceof Fog) {
-      this.scene.fog.color = cssColor(zone.haze);
-      this.scene.fog.near = zone.night ? 28 : 38;
-      this.scene.fog.far = zone.night ? 84 : 98;
+      this.scene.fog.color = cssColor(zone.skyBot);
+      this.scene.fog.near = zone.night ? 26 : 36;
+      this.scene.fog.far = zone.night ? 80 : 94;
     }
     (this.ground.material as MeshLambertMaterial).color = cssColor(zone.ground);
-    (this.road.material as MeshLambertMaterial).color = cssColor(zone.road);
-    (this.sidewalkL.material as MeshLambertMaterial).color = cssColor(zone.groundDeep);
-    (this.sidewalkR.material as MeshLambertMaterial).color = cssColor(zone.groundDeep);
-    (this.curbL.material as MeshLambertMaterial).color = cssColor(zone.roadEdge);
-    (this.curbR.material as MeshLambertMaterial).color = cssColor(zone.roadEdge);
+    (this.road.material as MeshLambertMaterial).color = cssColor(zone.road).offsetHSL(0, 0, 0.08);
+    (this.sidewalkL.material as MeshLambertMaterial).color = cssColor(zone.ground);
+    (this.sidewalkR.material as MeshLambertMaterial).color = cssColor(zone.ground);
+    (this.curbL.material as MeshLambertMaterial).color = cssColor('#ffffff');
+    (this.curbR.material as MeshLambertMaterial).color = cssColor('#ffffff');
     for (const dash of this.dashes) {
       (dash.material as MeshBasicMaterial).color = cssColor(zone.lane.startsWith('rgba') ? '#f8f4ea' : zone.lane);
     }
     (this.sunMesh.material as MeshBasicMaterial).color = cssColor(zone.sun);
     this.hemi.color = cssColor(zone.skyBot);
-    this.hemi.groundColor = cssColor(zone.groundDeep);
-    this.hemi.intensity = zone.night ? 0.55 : 1.05;
+    this.hemi.groundColor = cssColor(zone.ground);
+    this.hemi.intensity = zone.night ? 0.62 : 1.22;
     this.sunLight.color = cssColor(zone.sun);
-    this.sunLight.intensity = zone.night ? 0.35 : 0.9;
-    this.ambient.intensity = zone.night ? 0.22 : 0.3;
+    this.sunLight.intensity = zone.night ? 0.42 : 1.08;
+    this.ambient.intensity = zone.night ? 0.26 : 0.36;
     this.rebuildScenery(zone);
   }
 
@@ -258,14 +288,29 @@ export class WorldRenderer {
       this.scene.add(palmL, palmR);
       const bL = makeBuilding(zone.building, zone.buildingDark, zone.accent, zone.window, zone.night, i + 1);
       const bR = makeBuilding(zone.building, zone.buildingDark, zone.accent, zone.window, zone.night, i + 4);
+      this.paintBuilding(bL, zone);
+      this.paintBuilding(bR, zone);
       this.buildingsL.push(bL);
       this.buildingsR.push(bR);
       this.scene.add(bL, bR);
     }
   }
 
+  private paintBuilding(building: Group, zone: ZoneDef): void {
+    const tex = makeBuildingTexture(zone.building, zone.window, zone.night);
+    const wall = building.getObjectByName('wall') as Mesh | undefined;
+    if (!wall) return;
+    const mat = wall.material as MeshLambertMaterial;
+    mat.map = tex;
+    mat.color = cssColor('#ffffff');
+    mat.needsUpdate = true;
+  }
+
   private syncRoad(frame: WorldFrame): void {
     const scroll = frame.scroll * 18;
+    this.asphaltTex.offset.y = (frame.scroll * 1.8) % 1;
+    this.sidewalkTex.offset.y = (frame.scroll * 1.6) % 1;
+    this.curbTex.offset.y = (frame.scroll * 2.1) % 1;
     for (let i = 0; i < this.dashes.length; i += 1) {
       const dash = this.dashes[i];
       const lane = i < 14 ? 0.5 : 1.5;
@@ -301,6 +346,7 @@ export class WorldRenderer {
         node.scale.setScalar(car.kind === 'scooter' ? 1.2 : 1.08);
         node.position.set(laneToX(car.lane), 0, gameZToWorld(car.z));
         node.rotation.y = 0;
+        animateVehicle(node, frame.time, frame.scroll * 18 + car.z * 8);
       }
       for (const pickup of frame.pickups) {
         const node = this.take(this.pickupPool, pickup.kind, () => makePickup(pickup.kind));
@@ -338,6 +384,8 @@ export class WorldRenderer {
       this.starterCar.position.set(laneToX(1.58), 0, -2.8);
       this.starterScooter.rotation.y = Math.sin(frame.time * 0.8) * 0.25;
       this.starterCar.rotation.y = Math.sin(frame.time * 0.8 + 1) * 0.25;
+      animateVehicle(this.starterScooter, frame.time, frame.time * 2);
+      animateVehicle(this.starterCar, frame.time + 0.4, frame.time * 2);
     }
 
     if (garage && frame.garageRide) {
@@ -352,6 +400,7 @@ export class WorldRenderer {
       this.garageShow.scale.setScalar(frame.garageRide.body === 'scooter' ? 1.5 : 1.25);
       this.garageShow.position.set(0, 0, -0.2);
       this.garageShow.rotation.y = frame.time * 0.55;
+      animateVehicle(this.garageShow, frame.time, frame.time * 2.4);
     } else if (this.garageShow) {
       this.garageShow.visible = false;
     }
@@ -372,6 +421,7 @@ export class WorldRenderer {
       this.player.rotation.z = playing ? -frame.lean * 0.28 : Math.sin(frame.time * 1.4) * 0.08;
       this.player.rotation.y = playing ? -frame.lean * 0.12 : 0;
       if (frame.invuln > 0 && frame.invuln < 8 && Math.floor(frame.time * 16) % 2 === 0) this.player.visible = false;
+      animateVehicle(this.player, frame.time, frame.scroll * 22);
       setTrailVisible(this.player, frame.turbo || frame.fever, frame.fever, 0.5 + Math.sin(frame.time * 10) * 0.5);
     } else if (this.player) {
       this.player.visible = false;
@@ -388,6 +438,54 @@ export class WorldRenderer {
       mat.color = cssColor(warn ? '#ff8fab' : '#80ffdb');
       const s = warn ? 1.05 + Math.sin(frame.time * 16) * 0.08 : 1;
       this.shield.scale.set(1.55 * s, 1.25 * s, 2.05 * s);
+    }
+  }
+
+  private syncGuide(frame: WorldFrame): void {
+    if (frame.screen !== 'play') {
+      this.guide.visible = false;
+      return;
+    }
+    let best: Pickup | null = null;
+    for (const item of frame.pickups) {
+      if (item.taken || item.z > PLAYER_Z - 0.04) continue;
+      const priority = item.kind === 'parcel' || item.kind === 'turbo' || item.kind === 'magnet' || item.kind === 'frenzy' || item.kind === 'shield';
+      if (!best) {
+        best = item;
+        continue;
+      }
+      const bestPriority = best.kind !== 'coin';
+      if (priority && !bestPriority) best = item;
+      else if (priority === bestPriority && item.z > best.z) best = item;
+    }
+    if (!best) {
+      this.guide.visible = false;
+      return;
+    }
+    this.guide.visible = true;
+    this.guide.position.set(laneToX(best.lane), 1.85 + Math.sin(frame.time * 7) * 0.18, gameZToWorld(best.z));
+  }
+
+  private syncDust(frame: WorldFrame): void {
+    if (frame.screen !== 'play') {
+      for (const puff of this.dust) puff.visible = false;
+      return;
+    }
+    if (Math.floor(frame.time * 18) !== Math.floor((frame.time - 0.016) * 18)) {
+      const puff = this.dust[this.dustCursor % this.dust.length];
+      this.dustCursor += 1;
+      puff.visible = true;
+      puff.position.set(laneToX(frame.playerX) + (Math.random() - 0.5) * 0.5, 0.12, 0.85);
+      puff.scale.setScalar(0.7 + Math.random() * 0.5);
+      puff.userData.life = 0.38;
+    }
+    for (const puff of this.dust) {
+      if (!puff.visible) continue;
+      puff.userData.life = (puff.userData.life ?? 0) - 0.016;
+      puff.position.z += 0.08;
+      puff.position.y += 0.01;
+      puff.scale.multiplyScalar(1.03);
+      if (puff.userData.life <= 0) puff.visible = false;
     }
   }
 
