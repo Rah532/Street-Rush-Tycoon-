@@ -7,7 +7,7 @@ This starter policy describes how the browser game Street Rush Tycoon handles in
 
 ## What the game stores
 
-The game keeps progress on your device with `localStorage`: cash, upgrades, unlocked zones, mute preference, and a first-run control hint flag. That data stays in your browser unless you clear site data.
+The game keeps progress on your device with `localStorage`: cash, mute preference, starter ride, owned vehicles, unlocked levels, star ratings, milestone crates, and a first-run control hint flag. Existing v1 saves are migrated on first launch. That data stays in your browser unless you clear site data.
 
 ## What the game does not collect
 
