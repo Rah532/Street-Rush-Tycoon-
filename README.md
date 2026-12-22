@@ -6,8 +6,8 @@ Play the live v1 site until this branch is merged: [https://rah532.github.io/Str
 
 ## Play
 
-- Desktop: Arrow keys or A / D, or drag / tap the road
-- Mobile: drag to steer, flick or tap left / right
+- Desktop: Arrow keys or A / D, or tap the left / right side of the road
+- Mobile: swipe or tap left / right to move one lane at a time
 - Mute toggle is in the top-right corner
 
 Pick a free starter scooter or car, clear escalating level goals, buy the next ride to unlock the following level, grab power-up packages, and chase near-miss streaks into Rush Fever.

@@ -43,14 +43,6 @@ export function depthScale(z: number): number {
   return lerp(0.16, 1.18, z * z * 0.35 + z * 0.65);
 }
 
-export function pointerToLane(view: View, x: number): number {
-  const half = view.roadNear;
-  const left = view.w * 0.5 - half;
-  const width = half * 2;
-  const t = (x - left) / width;
-  return clamp(t * 3 - 0.5, 0, 2);
-}
-
 export function drawWorld(
   ctx: CanvasRenderingContext2D,
   view: View,
