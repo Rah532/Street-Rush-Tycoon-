@@ -343,10 +343,20 @@ export class WorldRenderer {
       for (const car of frame.traffic) {
         const key = `${car.kind}:${Math.round(car.hue)}`;
         const node = this.take(this.trafficPool, key, () => makeTrafficVehicle(car.kind, car.hue));
-        node.scale.setScalar(car.kind === 'scooter' ? 1.2 : 1.08);
+        const rider = car.kind === 'scooter' || car.kind === 'boost';
+        node.scale.setScalar(rider ? 1.2 : 1.08);
         node.position.set(laneToX(car.lane), 0, gameZToWorld(car.z));
         node.rotation.y = 0;
         animateVehicle(node, frame.time, frame.scroll * 18 + car.z * 8);
+        if (car.kind === 'boost') {
+          const pulse = 1 + Math.sin(frame.time * 8 + car.z * 6) * 0.12;
+          const glow = node.getObjectByName('boostGlow');
+          const halo = node.getObjectByName('boostHalo');
+          const mark = node.getObjectByName('boostMark');
+          if (glow) glow.scale.setScalar(1.05 * pulse);
+          if (halo) halo.scale.setScalar(1.45 * pulse);
+          if (mark) mark.position.y = 1.92 + Math.sin(frame.time * 6) * 0.08;
+        }
       }
       for (const pickup of frame.pickups) {
         const node = this.take(this.pickupPool, pickup.kind, () => makePickup(pickup.kind));

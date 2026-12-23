@@ -252,20 +252,21 @@ export function drawTraffic(
   kind: TrafficKind,
   hue: number,
 ): void {
-  const body: BodyClass = kind === 'scooter' ? 'scooter' : kind === 'bus' ? 'muscle' : kind === 'van' ? 'hatch' : 'coupe';
+  const rider = kind === 'scooter' || kind === 'boost';
+  const body: BodyClass = rider ? 'scooter' : kind === 'bus' ? 'muscle' : kind === 'van' ? 'hatch' : 'coupe';
   const fake: VehicleDef = {
     id: 0,
     name: kind,
     body,
-    color: `hsl(${hue} 68% 48%)`,
-    accent: `hsl(${hue} 70% 72%)`,
+    color: kind === 'boost' ? '#b6ff3b' : `hsl(${hue} 68% 48%)`,
+    accent: kind === 'boost' ? '#eaff9a' : `hsl(${hue} 70% 72%)`,
     trail: 'rgba(255,255,255,0.3)',
     price: 0,
     speed: 1,
     handling: 1,
     cashMult: 1,
-    width: kind === 'bus' ? 50 : kind === 'van' ? 44 : kind === 'scooter' ? 24 : 40,
-    height: kind === 'bus' ? 36 : kind === 'van' ? 30 : kind === 'scooter' ? 28 : 24,
+    width: kind === 'bus' ? 50 : kind === 'van' ? 44 : rider ? 24 : 40,
+    height: kind === 'bus' ? 36 : kind === 'van' ? 30 : rider ? 28 : 24,
     spoiler: kind === 'car',
   };
   drawRide(ctx, x, y, scale, fake, 0, false, 0, false);
@@ -337,7 +338,7 @@ function drawScooterBody(ctx: CanvasRenderingContext2D, w: number, h: number, ve
 }
 
 function drawCarBody(ctx: CanvasRenderingContext2D, w: number, h: number, vehicle: VehicleDef, scale: number): void {
-  const roofH = vehicle.body === 'hyper' || vehicle.body === 'sport' ? h * 0.28 : h * 0.38;
+  const roofH = vehicle.body === 'hyper' || vehicle.body === 'sport' || vehicle.body === 'legend' ? h * 0.28 : h * 0.38;
   ctx.fillStyle = shade(vehicle.color, -28);
   ctx.beginPath();
   ctx.moveTo(-w * 0.5, -h * 0.05);

@@ -13,7 +13,7 @@ import {
 } from './draw';
 import { GameInput, type LaneDir } from './input';
 import { PLAYER_Z, WorldRenderer } from './renderer3d';
-import { LEVELS, crateLevel, crateReward, starsForCash, vehiclePrice } from './levels';
+import { LEVEL_COUNT, LEVELS, crateLevel, crateReward, starsForCash, vehiclePrice } from './levels';
 import { canEnterLevel, loadSave, ownsVehicle, writeSave } from './save';
 import type {
   Hazard,
@@ -30,7 +30,7 @@ import type {
   Traffic,
   TrafficKind,
 } from './types';
-import { vehicleById } from './vehicles';
+import { VEHICLE_COUNT, vehicleById } from './vehicles';
 import { zoneForLevel } from './zones';
 import { gameplayStart, gameplayStop, happytime, initPortalSdk, requestRewardedAd } from '../sdk/portalSdk';
 
@@ -86,6 +86,7 @@ export class StreetRushGame {
   private crateCash = 0;
   private celebrate = 0;
   private garagePage = 0;
+  private levelPage = 0;
   private shopFocus = 1;
   private fps = 60;
   private fpsAccum = 0;
@@ -284,6 +285,7 @@ export class StreetRushGame {
   private handleLane(dir: LaneDir): void {
     if (this.screen === 'levels') {
       this.save.selectedLevel = clamp(this.save.selectedLevel + dir, 1, this.save.unlockedLevel);
+      this.levelPage = Math.floor((this.save.selectedLevel - 1) / 10);
       writeSave(this.save);
       return;
     }
@@ -372,13 +374,14 @@ export class StreetRushGame {
   private openLevels(): void {
     this.audio.click();
     this.screen = 'levels';
+    this.levelPage = Math.floor((this.save.selectedLevel - 1) / 10);
     this.audio.stopMusic();
     gameplayStop();
   }
 
   private openGarage(focus?: number): void {
     this.audio.click();
-    this.shopFocus = focus ?? Math.min(100, this.save.unlockedLevel);
+    this.shopFocus = focus ?? Math.min(VEHICLE_COUNT, this.save.unlockedLevel);
     this.garagePage = Math.floor((this.shopFocus - 1) / 4);
     this.screen = 'garage';
     this.audio.stopMusic();
@@ -394,6 +397,16 @@ export class StreetRushGame {
     }
     if (hitButton(x, y, layout.play.x, layout.play.y, layout.play.w, layout.play.h)) {
       this.tryStartSelected();
+      return;
+    }
+    if (hitButton(x, y, layout.prev.x, layout.prev.y, layout.prev.w, layout.prev.h)) {
+      this.levelPage = Math.max(0, this.levelPage - 1);
+      this.audio.click();
+      return;
+    }
+    if (hitButton(x, y, layout.next.x, layout.next.y, layout.next.w, layout.next.h)) {
+      this.levelPage = Math.min(Math.ceil(LEVEL_COUNT / 10) - 1, this.levelPage + 1);
+      this.audio.click();
       return;
     }
     for (const cell of layout.cells) {
@@ -437,7 +450,7 @@ export class StreetRushGame {
   }
 
   private goNextLevel(): void {
-    const next = Math.min(100, this.levelId + 1);
+    const next = Math.min(LEVEL_COUNT, this.levelId + 1);
     this.save.selectedLevel = next;
     writeSave(this.save);
     if (!canEnterLevel(this.save, next)) {
@@ -465,7 +478,7 @@ export class StreetRushGame {
       return;
     }
     if (hitButton(x, y, layout.next.x, layout.next.y, layout.next.w, layout.next.h)) {
-      this.garagePage = Math.min(24, this.garagePage + 1);
+      this.garagePage = Math.min(Math.ceil(VEHICLE_COUNT / 4) - 1, this.garagePage + 1);
       this.audio.click();
       return;
     }
@@ -544,7 +557,7 @@ export class StreetRushGame {
     this.save.runs += 1;
     if (this.stats.cleared) {
       this.save.stars[this.levelId - 1] = Math.max(this.save.stars[this.levelId - 1], this.stats.stars);
-      this.save.unlockedLevel = Math.max(this.save.unlockedLevel, Math.min(100, this.levelId + 1));
+      this.save.unlockedLevel = Math.max(this.save.unlockedLevel, Math.min(LEVEL_COUNT, this.levelId + 1));
       this.celebrate = 1.6;
       this.audio.clearFanfare();
       happytime();
@@ -629,15 +642,18 @@ export class StreetRushGame {
     blocked.add(lane);
     if (blocked.size >= 3) return;
     const kinds: TrafficKind[] = this.levelId > 40 ? ['car', 'van', 'bus', 'scooter'] : ['car', 'car', 'van', 'scooter'];
-    const kind = kinds[Math.floor(Math.random() * kinds.length)];
+    let kind = kinds[Math.floor(Math.random() * kinds.length)];
+    if (kind === 'scooter' && Math.random() < 0.42) kind = 'boost';
+    else if (Math.random() < 0.08) kind = 'boost';
     this.traffic.push({
       kind,
       lane,
       z: 0.02,
-      hue: 10 + Math.random() * 300,
+      hue: kind === 'boost' ? 96 : 10 + Math.random() * 300,
       nearMissed: false,
       hit: false,
       tall: kind === 'bus' || kind === 'van',
+      boosted: false,
     });
   }
 
@@ -653,6 +669,7 @@ export class StreetRushGame {
         nearMissed: false,
         hit: false,
         tall: true,
+        boosted: false,
       });
     }
     this.popup('TRAFFIC SURGE!', '#ff6b6b', 18);
@@ -760,7 +777,23 @@ export class StreetRushGame {
         car.nearMissed = true;
         this.registerNearMiss();
       }
+      if (car.kind === 'boost' && !car.boosted && !car.hit) {
+        const passingClose = dz < 0.11 && laneDelta > 0.38 && laneDelta < 1.08;
+        const overtaking = car.z > PLAYER_Z + 0.01 && car.z < PLAYER_Z + 0.16 && laneDelta < 1.08;
+        if (passingClose || overtaking) this.grantRiderBoost(car);
+      }
     }
+  }
+
+  private grantRiderBoost(car: Traffic): void {
+    car.boosted = true;
+    this.powers.turbo = Math.max(this.powers.turbo, 2.6);
+    this.audio.boost();
+    this.popup('BOOST!', '#b6ff3b', 24);
+    const at = this.screenPos(this.playerX, PLAYER_Z);
+    this.burst(at.x, at.y - 12, '#b6ff3b');
+    this.fever = Math.min(100, this.fever + 10);
+    if (this.fever >= 100 && this.feverTime <= 0) this.startFever();
   }
 
   private registerNearMiss(): void {
@@ -993,7 +1026,7 @@ export class StreetRushGame {
     ctx.fillText('TYCOON', w * 0.5, titleY + titleSize * 0.95);
     ctx.fillStyle = '#e9f7f4';
     ctx.font = `${compact ? 14 : 16}px Trebuchet MS, sans-serif`;
-    ctx.fillText('100-level 3D island courier rush', w * 0.5, titleY + titleSize * 1.7);
+    ctx.fillText('200-level 3D island courier rush', w * 0.5, titleY + titleSize * 1.7);
     drawButton(ctx, w * 0.5 - 120, playY, 240, 58, this.save.starter ? 'PLAY' : 'START', '#ffd166');
     drawButton(ctx, w * 0.5 - 120, playY + 70, 240, 48, 'LEVELS', '#80ffdb');
     drawButton(ctx, w * 0.5 - 120, playY + 128, 240, 48, 'GARAGE', '#ffe8a3');
@@ -1030,6 +1063,9 @@ export class StreetRushGame {
     ctx.font = 'bold 26px Trebuchet MS, sans-serif';
     ctx.fillText('LEVEL SELECT', w * 0.5, 42);
     const layout = this.levelLayout();
+    ctx.font = '14px Trebuchet MS, sans-serif';
+    ctx.fillStyle = '#caf0f8';
+    ctx.fillText(`${zoneForLevel(this.levelPage * 10 + 1).name}   ${this.levelPage + 1}/${Math.ceil(LEVEL_COUNT / 10)}`, w * 0.5, 64);
     for (const cell of layout.cells) {
       const locked = cell.id > this.save.unlockedLevel;
       const gated = !locked && !ownsVehicle(this.save, cell.id);
@@ -1060,6 +1096,8 @@ export class StreetRushGame {
     const canPlay = canEnterLevel(this.save, this.save.selectedLevel);
     drawButton(ctx, layout.play.x, layout.play.y, layout.play.w, layout.play.h, canPlay ? 'START LEVEL' : 'BUY RIDE', canPlay ? '#ffd166' : '#f4a261');
     drawButton(ctx, layout.back.x, layout.back.y, layout.back.w, layout.back.h, 'BACK', '#ffe8a3');
+    drawButton(ctx, layout.prev.x, layout.prev.y, layout.prev.w, layout.prev.h, 'PREV', '#caf0f8', this.levelPage > 0);
+    drawButton(ctx, layout.next.x, layout.next.y, layout.next.w, layout.next.h, 'NEXT', '#caf0f8', this.levelPage < Math.ceil(LEVEL_COUNT / 10) - 1);
   }
 
   private drawPlayHud(): void {
@@ -1172,30 +1210,36 @@ export class StreetRushGame {
 
   private levelLayout() {
     const { w, h } = this.view;
-    const cols = w > 520 ? 10 : 5;
-    const rows = Math.ceil(100 / cols);
-    const pad = 10;
-    const top = 58;
-    const bottom = 118;
+    const cols = w > 520 ? 5 : 5;
+    const rows = 2;
+    const pad = 12;
+    const top = 78;
+    const bottom = w < 520 ? 168 : 128;
     const gridH = h - top - bottom;
     const cellW = (w - pad * 2) / cols;
-    const cellH = gridH / rows;
+    const cellH = Math.min(92, gridH / rows);
     const cells = [];
-    for (let i = 0; i < 100; i += 1) {
+    const start = this.levelPage * 10;
+    for (let i = 0; i < 10; i += 1) {
+      const id = start + i + 1;
+      if (id > LEVEL_COUNT) break;
       const c = i % cols;
       const r = Math.floor(i / cols);
       cells.push({
-        id: i + 1,
-        x: pad + c * cellW + 2,
-        y: top + r * cellH + 2,
-        w: cellW - 4,
-        h: cellH - 4,
+        id,
+        x: pad + c * cellW + 3,
+        y: top + r * cellH + 4,
+        w: cellW - 6,
+        h: cellH - 8,
       });
     }
+    const compact = w < 520;
     return {
       cells,
-      play: { x: w < 520 ? 12 : w * 0.5 - 110, y: h - 58, w: w < 520 ? w - 24 : 220, h: 44 },
-      back: { x: 12, y: w < 520 ? h - 108 : h - 58, w: 88, h: 40 },
+      play: { x: compact ? 12 : w - 232, y: h - 58, w: compact ? w - 24 : 220, h: 44 },
+      back: { x: 12, y: compact ? h - 108 : h - 58, w: 80, h: 40 },
+      prev: { x: 100, y: compact ? h - 108 : h - 58, w: 72, h: 40 },
+      next: { x: 180, y: compact ? h - 108 : h - 58, w: 72, h: 40 },
     };
   }
 
@@ -1205,7 +1249,7 @@ export class StreetRushGame {
     const start = this.garagePage * 4 + 1;
     for (let i = 0; i < 4; i += 1) {
       const id = start + i;
-      if (id > 100) break;
+      if (id > VEHICLE_COUNT) break;
       cards.push({
         id,
         x: w * 0.5 - Math.min(170, w * 0.42),
@@ -1260,7 +1304,7 @@ export class StreetRushGame {
       ctx.fillText(`${status}   SPD ${ride.speed.toFixed(2)}  CASH x${ride.cashMult.toFixed(2)}`, card.x + 78, card.y + 48);
     }
     drawButton(ctx, layout.prev.x, layout.prev.y, layout.prev.w, layout.prev.h, 'PREV', '#caf0f8', this.garagePage > 0);
-    drawButton(ctx, layout.next.x, layout.next.y, layout.next.w, layout.next.h, 'NEXT', '#caf0f8', this.garagePage < 24);
+    drawButton(ctx, layout.next.x, layout.next.y, layout.next.w, layout.next.h, 'NEXT', '#caf0f8', this.garagePage < Math.ceil(VEHICLE_COUNT / 4) - 1);
     drawButton(ctx, layout.play.x, layout.play.y, layout.play.w, layout.play.h, 'DRIVE', '#ffd166');
     drawButton(ctx, layout.back.x, layout.back.y, layout.back.w, layout.back.h, 'BACK', '#ffe8a3');
   }
@@ -1273,6 +1317,7 @@ export class StreetRushGame {
         cash: this.save.cash,
         level: this.levelId,
         shield: this.powers.shield,
+        turbo: this.powers.turbo,
         nearStreak: this.nearStreak,
         fps: this.fps,
         playerX: this.playerX,
@@ -1286,10 +1331,28 @@ export class StreetRushGame {
       },
       chooseStarter: (kind: StarterKind) => this.chooseStarter(kind),
       startLevel: (id: number) => {
+        const levelId = Math.max(1, Math.min(LEVEL_COUNT, Math.floor(id)));
         if (!this.save.starter) this.chooseStarter('scooter');
-        if (!this.save.owned.includes(id)) this.save.owned.push(id);
-        this.save.unlockedLevel = Math.max(this.save.unlockedLevel, id);
-        this.startLevel(id);
+        if (!this.save.owned.includes(levelId)) this.save.owned.push(levelId);
+        this.save.unlockedLevel = Math.max(this.save.unlockedLevel, levelId);
+        this.startLevel(levelId);
+      },
+      spawnBoostRider: (lane = 0) => {
+        this.traffic.push({
+          kind: 'boost',
+          lane: Math.max(0, Math.min(2, Math.floor(lane))),
+          z: 0.58,
+          hue: 96,
+          nearMissed: false,
+          hit: false,
+          tall: false,
+          boosted: false,
+        });
+      },
+      renderMusicSample: async () => {
+        this.audio.setZone(zoneForLevel(this.levelId || 1));
+        const blob = await this.audio.renderSample(8);
+        return URL.createObjectURL(blob);
       },
       giveShield: () => {
         this.powers.shield = POWER_TIME.shield;

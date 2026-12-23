@@ -2,7 +2,7 @@
   "name": "street-rush-tycoon",
   "private": true,
   "version": "3.0.0",
-  "description": "Street Rush Tycoon — 100-level 3D island courier hustle for GitHub Pages and CrazyGames",
+  "description": "Street Rush Tycoon — 200-level 3D island courier hustle for GitHub Pages and CrazyGames",
   "type": "module",
   "scripts": {
     "dev": "vite",
