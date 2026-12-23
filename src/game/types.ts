@@ -19,13 +19,23 @@ export type ZoneId =
   | 'rain'
   | 'midnight'
   | 'skyline'
-  | 'crown';
+  | 'crown'
+  | 'tide'
+  | 'lagoon'
+  | 'ember'
+  | 'jade'
+  | 'pulse'
+  | 'storm'
+  | 'fog'
+  | 'eclipse'
+  | 'aurora'
+  | 'apex';
 
-export type BodyClass = 'scooter' | 'starter' | 'hatch' | 'coupe' | 'muscle' | 'sport' | 'hyper';
+export type BodyClass = 'scooter' | 'starter' | 'hatch' | 'coupe' | 'muscle' | 'sport' | 'hyper' | 'legend';
 
 export type StarterKind = 'car' | 'scooter';
 
-export type TrafficKind = 'car' | 'van' | 'bus' | 'scooter';
+export type TrafficKind = 'car' | 'van' | 'bus' | 'scooter' | 'boost';
 
 export type PickupKind = 'parcel' | 'coin' | 'turbo' | 'magnet' | 'frenzy' | 'shield';
 
@@ -113,6 +123,7 @@ export interface Traffic {
   nearMissed: boolean;
   hit: boolean;
   tall: boolean;
+  boosted: boolean;
 }
 
 export interface Pickup {

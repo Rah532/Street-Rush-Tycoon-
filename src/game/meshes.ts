@@ -10,6 +10,9 @@ import {
   MeshLambertMaterial,
   MeshPhongMaterial,
   SphereGeometry,
+  Sprite,
+  SpriteMaterial,
+  CanvasTexture,
   type BufferGeometry,
   type Material,
 } from 'three';
@@ -169,6 +172,7 @@ function specFor(body: BodyClass): BodySpec {
   if (body === 'coupe') return { length: 2.75, width: 1.42, height: 0.46, cabin: 0.46, hood: 0.55, ride: 0.28 };
   if (body === 'muscle') return { length: 3.05, width: 1.58, height: 0.5, cabin: 0.48, hood: 0.78, ride: 0.3 };
   if (body === 'sport') return { length: 2.95, width: 1.52, height: 0.4, cabin: 0.38, hood: 0.7, ride: 0.24 };
+  if (body === 'legend') return { length: 3.28, width: 1.66, height: 0.34, cabin: 0.28, hood: 0.9, ride: 0.2 };
   return { length: 3.15, width: 1.62, height: 0.36, cabin: 0.32, hood: 0.82, ride: 0.22 };
 }
 
@@ -209,6 +213,21 @@ export function makeTrafficVehicle(kind: TrafficKind, hue: number): Group {
     group.add(makeBlobShadow(0.55, 0.85));
     return group;
   }
+  if (kind === 'boost') {
+    buildScooter(body, '#b6ff3b', '#eaff9a', true);
+    group.add(makeBlobShadow(0.55, 0.85));
+    const glow = makeGlowRing('#b6ff3b', 1.05);
+    glow.name = 'boostGlow';
+    group.add(glow);
+    const halo = new Mesh(ringGeo, basic('#d8ff7a', 0.28));
+    halo.rotation.x = -Math.PI / 2;
+    halo.scale.set(1.45, 1.45, 1);
+    halo.position.y = 0.04;
+    halo.name = 'boostHalo';
+    group.add(halo);
+    group.add(makeBoostMarker());
+    return group;
+  }
   if (kind === 'van') {
     buildVan(body, color, accent);
     group.add(makeBlobShadow(0.95, 1.45));
@@ -226,18 +245,49 @@ export function makeTrafficVehicle(kind: TrafficKind, hue: number): Group {
   return group;
 }
 
-function buildScooter(group: Group, color: string, accent: string): void {
-  addBox(group, color, 0, 0.42, 0.05, 0.42, 0.22, 1.15);
-  addBox(group, accent, 0, 0.62, -0.18, 0.36, 0.18, 0.42);
+function buildScooter(group: Group, color: string, accent: string, glow = false): void {
+  const emit = glow ? '#7CFF2A' : '#000000';
+  const power = glow ? 0.7 : 0;
+  addBox(group, color, 0, 0.42, 0.05, 0.42, 0.22, 1.15, emit, power);
+  addBox(group, accent, 0, 0.62, -0.18, 0.36, 0.18, 0.42, emit, power * 0.7);
   addBox(group, '#264653', 0, 0.78, -0.42, 0.08, 0.42, 0.08);
   addBox(group, '#1d3557', 0, 1.02, -0.42, 0.42, 0.06, 0.08);
   addBox(group, '#f1c27d', 0, 1.18, 0.02, 0.28, 0.28, 0.28);
-  addBox(group, '#1d3557', 0, 1.36, 0.02, 0.32, 0.16, 0.32);
-  addBox(group, color, 0, 0.78, 0.18, 0.34, 0.28, 0.38);
+  addBox(group, glow ? '#d8ff7a' : '#1d3557', 0, 1.36, 0.02, 0.32, 0.16, 0.32, glow ? '#b6ff3b' : '#000000', glow ? 0.45 : 0);
+  addBox(group, color, 0, 0.78, 0.18, 0.34, 0.28, 0.38, emit, power);
   addWheel(group, 0, 0.28, -0.52, 0.26, 0.12);
   addWheel(group, 0, 0.28, 0.52, 0.26, 0.12);
   addBox(group, '#fff3bf', 0, 0.58, -0.62, 0.18, 0.1, 0.08, '#ffe066', 1.1);
   addBox(group, '#ff4d4d', 0, 0.5, 0.62, 0.16, 0.08, 0.06, '#ff4d4d', 0.8);
+}
+
+function makeBoostMarker(): Sprite {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 72;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = 'rgba(8, 28, 12, 0.88)';
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') ctx.roundRect(8, 8, 240, 56, 16);
+    else ctx.rect(8, 8, 240, 56);
+    ctx.fill();
+    ctx.strokeStyle = '#b6ff3b';
+    ctx.lineWidth = 6;
+    ctx.stroke();
+    ctx.fillStyle = '#b6ff3b';
+    ctx.font = 'bold 36px Trebuchet MS, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('BOOST', 128, 38);
+  }
+  const tex = new CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  const sprite = new Sprite(new SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+  sprite.scale.set(1.55, 0.44, 1);
+  sprite.position.set(0, 1.92, 0);
+  sprite.name = 'boostMark';
+  return sprite;
 }
 
 function buildCar(group: Group, body: BodyClass, color: string, accent: string, spoiler: boolean): void {
@@ -245,7 +295,7 @@ function buildCar(group: Group, body: BodyClass, color: string, accent: string, 
   const y = spec.ride + spec.height * 0.5;
   addBox(group, color, 0, y, 0, spec.width, spec.height, spec.length);
   addBox(group, shadeHex(color, -18), 0, spec.ride + 0.08, 0, spec.width * 1.02, 0.12, spec.length * 0.96);
-  const cabinZ = body === 'muscle' || body === 'sport' || body === 'hyper' ? 0.18 : 0.08;
+  const cabinZ = body === 'muscle' || body === 'sport' || body === 'hyper' || body === 'legend' ? 0.18 : 0.08;
   addBox(group, shadeHex(color, 16), 0, y + spec.height * 0.5 + spec.cabin * 0.42, cabinZ, spec.width * 0.78, spec.cabin, spec.length * 0.42);
   addBox(group, '#9ad7ff', 0, y + spec.height * 0.5 + spec.cabin * 0.38, cabinZ - spec.length * 0.16, spec.width * 0.7, spec.cabin * 0.62, 0.06, '#9ad7ff', 0.25);
   addBox(group, '#7ec8e3', 0, y + spec.height * 0.42, -spec.length * 0.18, spec.width * 0.72, spec.cabin * 0.45, 0.05, '#bde0fe', 0.2);
